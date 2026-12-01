@@ -1,0 +1,16 @@
+,Original Dtype,Cleaned Dtype,Changed
+age,int64,int64,False
+workclass,str,string,True
+fnlwgt,str,float64,True
+education,str,string,True
+education-num,str,float64,True
+marital-status,str,string,True
+occupation,str,string,True
+relationship,str,string,True
+race,str,string,True
+sex,str,string,True
+capital-gain,str,float64,True
+capital-loss,int64,int64,False
+hours-per-week,str,float64,True
+native-country,str,string,True
+income,str,string,True

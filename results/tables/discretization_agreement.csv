@@ -1,0 +1,4 @@
+Method 1,Method 2,Overall Agreement (%)
+equal_width,equal_depth,71.66298935387806
+equal_width,kmeans,80.87857633739645
+equal_depth,kmeans,82.24822464161271
