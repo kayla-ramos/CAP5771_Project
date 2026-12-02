@@ -1,0 +1,67 @@
+
+# ==========================================
+# PYTHON
+# ==========================================
+
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Python packaging
+*.egg-info/
+dist/
+build/
+
+# ==========================================
+# JUPYTER NOTEBOOKS
+# ==========================================
+
+.ipynb_checkpoints/
+
+# ==========================================
+# IDE / EDITOR
+# ==========================================
+
+.idea/
+.vscode/
+
+# ==========================================
+# OPERATING SYSTEM
+# ==========================================
+
+.DS_Store
+.AppleDouble
+Thumbs.db
+
+# ==========================================
+# ENVIRONMENT VARIABLES / SECRETS
+# ==========================================
+
+.env
+.env.*
+!.env.example
+
+# ==========================================
+# TEMPORARY FILES AND LOGS
+# ==========================================
+
+*.log
+*.tmp
+*.bak
+*.swp
+
+# ==========================================
+# DATA
+# ==========================================
+
+# Ignore original raw data
+data/raw/*
+
+# Keep the raw-data directory structure
+!data/raw/.gitkeep
