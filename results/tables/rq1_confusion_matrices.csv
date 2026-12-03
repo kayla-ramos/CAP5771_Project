@@ -1,0 +1,7 @@
+index,Strategy,Predicted <=50K,Predicted >50K
+Actual <=50K,Single Holdout,3499,206
+Actual >50K,Single Holdout,547,628
+Actual <=50K,Repeated Holdout,3499,206
+Actual >50K,Repeated Holdout,547,628
+Actual <=50K,3-Fold CV,3499,206
+Actual >50K,3-Fold CV,547,628

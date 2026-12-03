@@ -5,15 +5,21 @@
 
 import time
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 
+from sklearn.base import clone
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
     recall_score,
     f1_score,
-    roc_auc_score
+    roc_auc_score,
+    balanced_accuracy_score,
+    confusion_matrix
 )
+
+POSITIVE_CLASS = ">50K"
 
 
 # ============================================================
@@ -24,7 +30,7 @@ def compute_classification_metrics(
     y_true,
     y_pred,
     y_proba=None,
-    pos_label=">50K"
+    pos_label=POSITIVE_CLASS
 ):
     """
     Compute Accuracy, Precision, Recall, F1-score (positive class),
@@ -155,7 +161,7 @@ def evaluate_model_pipeline(
     X_test,
     y_train,
     y_test,
-    pos_label=">50K"
+    pos_label=POSITIVE_CLASS
 ):
     """
     Fit a model pipeline on the full training set, measure fit and
@@ -320,3 +326,65 @@ def plot_test_metrics_comparison(results_df, output_path):
     fig.tight_layout()
     fig.savefig(output_path, dpi=300)
     plt.close(fig)
+
+
+# ============================================================
+# 5. SELECTED MODEL EVALUATION (RQ1)
+# ============================================================
+
+def evaluate_selected_model(
+    estimator,
+    configuration,
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    strategy_name,
+    classifier_name="Model",
+    pos_label=POSITIVE_CLASS
+):
+    """Fit a selected configuration and evaluate on held-out test data."""
+
+    model = clone(estimator)
+    model.set_params(**configuration)
+    model.fit(X_train, y_train)
+
+    predictions = model.predict(X_test)
+    base_metrics = compute_classification_metrics(
+        y_true=y_test,
+        y_pred=predictions,
+        pos_label=pos_label
+    )
+
+    config_label = ", ".join(
+        f"{k.replace('classifier__', '')}={v}"
+        for k, v in configuration.items()
+    )
+
+    metrics = {
+        "Classifier": classifier_name,
+        "Strategy": strategy_name,
+        "Configuration": config_label,
+        "Accuracy": base_metrics["Accuracy"],
+        "Precision": base_metrics["Precision"],
+        "Recall": base_metrics["Recall"],
+        "F1": base_metrics["F1-Score"],
+        "Balanced Accuracy": balanced_accuracy_score(
+            y_test,
+            predictions
+        )
+    }
+
+    matrix = confusion_matrix(
+        y_test,
+        predictions,
+        labels=["<=50K", ">50K"]
+    )
+
+    confusion_df = pd.DataFrame(
+        matrix,
+        index=["Actual <=50K", "Actual >50K"],
+        columns=["Predicted <=50K", "Predicted >50K"]
+    )
+
+    return model, metrics, confusion_df

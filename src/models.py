@@ -47,6 +47,36 @@ DEFAULT_RQ3_PARAMS = {
     }
 }
 
+# Candidate configurations used by RQ1 (from Deliverable 1 plan).
+DECISION_TREE_CONFIGURATIONS = [
+    {"classifier__max_leaf_nodes": n}
+    for n in [2, 4, 6, 8, 10]
+]
+
+KNN_CONFIGURATIONS = [
+    {"classifier__n_neighbors": k}
+    for k in [3, 5, 7]
+]
+
+RANDOM_FOREST_CONFIGURATIONS = [
+    {"classifier__max_features": f}
+    for f in [0.2, 0.5, 0.8]
+]
+
+RQ1_CONFIGURATIONS = {
+    "Decision Tree": DECISION_TREE_CONFIGURATIONS,
+    "k-NN": KNN_CONFIGURATIONS,
+    "Random Forest": RANDOM_FOREST_CONFIGURATIONS
+}
+
+
+def build_decision_tree(random_state=RANDOM_STATE):
+    """Create the baseline Decision Tree classifier for RQ1."""
+    return build_classifier(
+        "Decision Tree",
+        random_state=random_state
+    )
+
 
 # ============================================================
 # 2. CLASSIFIER BUILDER
@@ -105,15 +135,28 @@ def build_model_pipeline(
     classifier_name,
     params=None,
     scale_numeric=None,
+    preprocessor=None,
     random_state=RANDOM_STATE
 ):
+    """
+    Build a leak-free preprocessing + classifier Pipeline.
 
-    if scale_numeric is None:
-        scale_numeric = (classifier_name == "k-NN")
+    Consistent with src/preprocessing.py and experiments/RQ2.py:
+      - When preprocessor is None (d0 continuous features):
+          * k-NN scales numeric features with MinMaxScaler().
+          * Tree models and baselines leave numeric features unscaled.
+          * Categorical features are imputed and one-hot encoded.
+      - When preprocessor is provided (e.g., equal_width_3 from RQ2),
+        it is used directly inside the Pipeline.
+    """
 
-    preprocessor = build_preprocessor(
-        scale_numeric=scale_numeric
-    )
+    if preprocessor is None:
+        if scale_numeric is None:
+            scale_numeric = (classifier_name == "k-NN")
+
+        preprocessor = build_preprocessor(
+            scale_numeric=scale_numeric
+        )
 
     classifier = build_classifier(
         classifier_name=classifier_name,

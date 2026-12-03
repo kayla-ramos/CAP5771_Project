@@ -1,0 +1,4 @@
+Strategy A,Strategy B,Prediction Agreement,Identical Predictions
+Single Holdout,Repeated Holdout,1.0,True
+Single Holdout,3-Fold CV,1.0,True
+Repeated Holdout,3-Fold CV,1.0,True

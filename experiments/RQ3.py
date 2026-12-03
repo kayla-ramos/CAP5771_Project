@@ -1,17 +1,24 @@
 # ============================================================
 # RQ3: MODEL PERFORMANCE COMPARISON
 # Compare 2 baselines + Decision Tree, k-NN, and Random Forest
-# on the full 85% training set and 15% test set (d0 features)
+# on the full 85% training set and 15% test set (equal_width_3)
 # ============================================================
 
 import json
 import pandas as pd
 
-from src.paths import TABLES_DIR, FIGURES_DIR, RQ3_DATA_DIR
-from src.preprocessing import load_and_split_data, RANDOM_STATE
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder
+
+from src.paths import TABLES_DIR, FIGURES_DIR, RQ2_DATA_DIR, RQ3_DATA_DIR
+from src.preprocessing import (
+    numeric_cols,
+    categorical_cols,
+    target_col,
+    RANDOM_STATE
+)
 from src.models import (
     CLASSIFIER_ORDER,
-    DEFAULT_RQ3_PARAMS,
     POSITIVE_CLASS,
     build_model_pipeline
 )
@@ -23,30 +30,82 @@ from src.evaluation import (
 
 
 # ============================================================
-# 1. RQ3 CONFIGURATION
+# 1. RQ3 CONFIGURATION (FROM RQ1 3-FOLD CV WINNERS)
 # ============================================================
 
-# Record which RQ1 validation strategy supplied the hyperparameters.
-# Update this label once RQ1 is finalized (e.g., "3-fold CV").
-CHOSEN_STRATEGY = "PLACEHOLDER (replace with chosen RQ1 strategy)"
+REPRESENTATION = "equal_width_3"
+CHOSEN_STRATEGY = "3-Fold CV"
 
-# Winning hyperparameters from the chosen RQ1 strategy.
-# Replace these placeholder dictionaries with the exact RQ1 winners.
+# Winning hyperparameters from RQ1 (3-Fold CV on equal_width_3).
 CHOSEN_PARAMS = {
-    "Decision Tree": dict(DEFAULT_RQ3_PARAMS["Decision Tree"]),
-    "k-NN": dict(DEFAULT_RQ3_PARAMS["k-NN"]),
-    "Random Forest": dict(DEFAULT_RQ3_PARAMS["Random Forest"])
+    "Decision Tree": {
+        "max_leaf_nodes": 4
+    },
+    "k-NN": {
+        "n_neighbors": 7,
+        "weights": "uniform"
+    },
+    "Random Forest": {
+        "n_estimators": 100,
+        "max_depth": None
+    }
 }
 
 
 # ============================================================
-# 2. RUN THE RQ3 EXPERIMENT
+# 2. DATA LOADING & PREPROCESSING FOR EQUAL_WIDTH_3
+# ============================================================
+
+def load_equal_width_3_split():
+    """
+    Load the exact 85/15 equal_width_3 (d1) split saved by RQ2.py
+    so RQ1, RQ2, and RQ3 share identical training and testing records.
+    """
+
+    train_path = RQ2_DATA_DIR / "rq2_d1_equal_width_3_train.csv"
+    test_path = RQ2_DATA_DIR / "rq2_d1_equal_width_3_test.csv"
+
+    train_df = pd.read_csv(train_path)
+    test_df = pd.read_csv(test_path)
+
+    X_train = train_df.drop(columns=[target_col])
+    y_train = train_df[target_col]
+    X_test = test_df.drop(columns=[target_col])
+    y_test = test_df[target_col]
+
+    print(f"Loaded {REPRESENTATION} split:")
+    print("Training shape:", X_train.shape)
+    print("Testing shape:", X_test.shape)
+
+    return X_train, X_test, y_train, y_test
+
+
+def build_discretized_preprocessor():
+    """
+    One-hot encode all 14 discretized/categorical predictors,
+    matching build_model_pipeline(d1) in experiments/RQ2.py.
+    """
+
+    all_categorical_cols = numeric_cols + categorical_cols
+    return ColumnTransformer(
+        transformers=[
+            (
+                "categorical",
+                OneHotEncoder(handle_unknown="ignore"),
+                all_categorical_cols
+            )
+        ]
+    )
+
+
+# ============================================================
+# 3. RUN THE RQ3 EXPERIMENT
 # ============================================================
 
 def run_rq3(chosen_params=None, chosen_strategy=CHOSEN_STRATEGY):
     """
-    Train all five classifiers on the full 85% training set (d0)
-    and evaluate them on the held-out 15% test set.
+    Train all five classifiers on the full 85% training set
+    (equal_width_3) and evaluate them on the held-out 15% test set.
     """
 
     if chosen_params is None:
@@ -55,18 +114,19 @@ def run_rq3(chosen_params=None, chosen_strategy=CHOSEN_STRATEGY):
     print("\n" + "=" * 70)
     print("RQ3: MODEL PERFORMANCE, RUNTIME, AND COMPLEXITY COMPARISON")
     print("=" * 70)
+    print(f"Representation: {REPRESENTATION}")
     print(f"Validation strategy source: {chosen_strategy}")
     print(f"Positive class: {POSITIVE_CLASS}")
     print(f"Random state: {RANDOM_STATE}")
 
     # --------------------------------------------------------
-    # Load, clean, and split the Adult Income dataset (85/15).
+    # Load the 85/15 equal_width_3 split.
     # --------------------------------------------------------
 
-    X_train, X_test, y_train, y_test = load_and_split_data()
+    X_train, X_test, y_train, y_test = load_equal_width_3_split()
 
     # --------------------------------------------------------
-    # Train and evaluate all 5 classifiers on d0.
+    # Train and evaluate all 5 classifiers.
     # --------------------------------------------------------
 
     print("\n" + "=" * 60)
@@ -91,6 +151,7 @@ def run_rq3(chosen_params=None, chosen_strategy=CHOSEN_STRATEGY):
         pipeline = build_model_pipeline(
             classifier_name=classifier_name,
             params=params,
+            preprocessor=build_discretized_preprocessor(),
             random_state=RANDOM_STATE
         )
 
@@ -148,6 +209,7 @@ def run_rq3(chosen_params=None, chosen_strategy=CHOSEN_STRATEGY):
 
     # Record the exact hyperparameters used for reproducibility.
     config_record = {
+        "representation": REPRESENTATION,
         "chosen_strategy": chosen_strategy,
         "positive_class": POSITIVE_CLASS,
         "random_state": RANDOM_STATE,
@@ -195,7 +257,7 @@ def run_rq3(chosen_params=None, chosen_strategy=CHOSEN_STRATEGY):
 
 
 # ============================================================
-# 3. MAIN EXECUTION
+# 4. MAIN EXECUTION
 # ============================================================
 
 if __name__ == "__main__":
