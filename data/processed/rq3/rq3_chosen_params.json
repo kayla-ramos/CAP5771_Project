@@ -1,0 +1,19 @@
+{
+  "representation": "equal_width_3",
+  "chosen_strategy": "3-Fold CV",
+  "positive_class": ">50K",
+  "random_state": 42,
+  "chosen_params": {
+    "Decision Tree": {
+      "max_leaf_nodes": 4
+    },
+    "k-NN": {
+      "n_neighbors": 7,
+      "weights": "uniform"
+    },
+    "Random Forest": {
+      "n_estimators": 100,
+      "max_depth": null
+    }
+  }
+}

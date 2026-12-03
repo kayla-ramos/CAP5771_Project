@@ -1,0 +1,6 @@
+Classifier,Encoded Features,Model Size / Complexity
+Majority Baseline,116,constant prediction (1 rule)
+Random Baseline,116,class prior sampling (2 probabilities)
+Decision Tree,116,"depth=3, leaves=4, nodes=7"
+k-NN,116,"k=7, metric=minkowski, stored_samples=27647"
+Random Forest,116,"trees=100, mean_depth=42.2, total_leaves=363500, total_nodes=726900"
