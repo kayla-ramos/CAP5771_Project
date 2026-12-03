@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from sklearn.preprocessing import KBinsDiscretizer
+from sklearn.metrics import adjusted_rand_score
 
 
 # ============================================================
@@ -37,29 +38,8 @@ def discretize_dataset(
     """
     Fit a discretizer on training data and apply it to both splits.
 
-    Parameters
-    ----------
-    X_train, X_test : pandas.DataFrame
-        Predictor data. Numerical columns must already be imputed.
-        Other predictor columns are retained unchanged.
-    numeric_cols : list
-        Names of the numerical columns to discretize.
-    n_bins : int
-        Requested number of bins per numerical feature.
-    strategy : str
-        One of: 'uniform', 'quantile', or 'kmeans'.
-    random_state : int
-        Random seed used by KBinsDiscretizer where applicable.
-
-    Returns
-    -------
-    train_discretized, test_discretized : pandas.DataFrame
-        Copies of the input data with numerical columns replaced by
-        categorical bin labels.
-    discretizer : KBinsDiscretizer
-        Fitted discretizer, useful for extracting bin boundaries.
-    bin_ranges : pandas.DataFrame
-        Actual bin boundaries for each numerical feature.
+    Numerical columns must already be imputed.
+    Bin boundaries are learned exclusively from training data.
     """
 
     if strategy not in ("uniform", "quantile", "kmeans"):
@@ -67,16 +47,22 @@ def discretize_dataset(
             "strategy must be 'uniform', 'quantile', or 'kmeans'."
         )
 
+    if n_bins not in BIN_COUNTS:
+        raise ValueError("n_bins must be 3, 5, or 8.")
+
+    if not X_train.index.equals(X_test.index):
+        # Different train/test indices are expected after splitting.
+        # We therefore do not require matching indices here.
+        pass
+
     missing_train = X_train[numeric_cols].isna().sum()
     missing_test = X_test[numeric_cols].isna().sum()
 
     if missing_train.any() or missing_test.any():
         raise ValueError(
-            "Numerical features must be imputed before discretization. "
-            "Check missing values in the training and testing data."
+            "Numerical features must be imputed before discretization."
         )
 
-    # Fit discretization boundaries using training data only.
     discretizer = KBinsDiscretizer(
         n_bins=n_bins,
         encode="ordinal",
@@ -89,16 +75,15 @@ def discretize_dataset(
         X_train[numeric_cols]
     )
 
-    # Apply the training boundaries to the testing data.
     test_bins = discretizer.transform(
         X_test[numeric_cols]
     )
 
-    # Preserve all original predictors and replace only numeric columns.
     train_discretized = X_train.copy()
     test_discretized = X_test.copy()
 
     for i, col in enumerate(numeric_cols):
+
         train_discretized[col] = [
             f"bin_{int(value)}" for value in train_bins[:, i]
         ]
@@ -107,7 +92,6 @@ def discretize_dataset(
             f"bin_{int(value)}" for value in test_bins[:, i]
         ]
 
-    # Record the actual bin boundaries learned from training data.
     bin_ranges = extract_bin_ranges(
         discretizer=discretizer,
         numeric_cols=numeric_cols,
@@ -133,22 +117,16 @@ def extract_bin_ranges(
     requested_bins,
     strategy
 ):
-    """
-    Create a table of the actual bin boundaries learned per feature.
-
-    The first and last edges are the outer boundaries. Intervals are
-    interpreted as [lower, upper), except the final interval, which
-    includes its upper endpoint. The table records numeric boundaries;
-    it does not infer the observed test-set distribution.
-    """
 
     rows = []
 
     for feature_index, col in enumerate(numeric_cols):
+
         edges = discretizer.bin_edges_[feature_index]
         actual_bins = len(edges) - 1
 
         for bin_index in range(actual_bins):
+
             rows.append({
                 "Method": strategy,
                 "Requested Bins": requested_bins,
@@ -163,7 +141,7 @@ def extract_bin_ranges(
 
 
 # ============================================================
-# 4. GENERATE ALL NINE DISCRETIZED DATASETS
+# 4. GENERATE ALL TEN REPRESENTATIONS
 # ============================================================
 
 def generate_discretized_datasets(
@@ -175,17 +153,18 @@ def generate_discretized_datasets(
     random_state=42
 ):
     """
-    Generate all combinations of discretization methods and bin counts.
+    Generate:
+        d0: Original continuous representation
+        d1-d3: Equal-width, 3/5/8 bins
+        d4-d6: Equal-depth, 3/5/8 bins
+        d7-d9: K-means, 3/5/8 bins
 
-    Returns
-    -------
-    datasets : dict
-        Keys identify each representation, e.g. 'd1', 'd2', ..., 'd9'.
-        Values contain training and testing DataFrames.
-    discretizers : dict
-        Fitted discretizer for each representation.
-    bin_ranges : pandas.DataFrame
-        Combined bin-boundary table for all nine representations.
+    Note:
+        Numerical columns must already be imputed before calling
+        this function.
+
+        For cross-validation experiments, use build_preprocessor()
+        inside a complete sklearn Pipeline instead.
     """
 
     if bin_counts is None:
@@ -194,8 +173,17 @@ def generate_discretized_datasets(
     if strategies is None:
         strategies = DISCRETIZATION_STRATEGIES
 
-    datasets = {}
-    discretizers = {}
+    datasets = {
+        "d0": (
+            X_train.copy(),
+            X_test.copy()
+        )
+    }
+
+    discretizers = {
+        "d0": None
+    }
+
     all_bin_ranges = []
 
     dataset_number = 1
@@ -220,7 +208,6 @@ def generate_discretized_datasets(
                 random_state=random_state
             )
 
-            # Add the dataset ID and readable method name to the ranges.
             ranges.insert(0, "Dataset", dataset_id)
             ranges.insert(1, "Method Name", method_name)
 
@@ -230,16 +217,20 @@ def generate_discretized_datasets(
             )
 
             discretizers[dataset_id] = discretizer
+
             all_bin_ranges.append(ranges)
 
             print(
-                f"{dataset_id}: {method_name}, {n_bins} requested bins"
+                f"{dataset_id}: {method_name}, "
+                f"{n_bins} requested bins"
             )
+
             print(
                 f"  Training shape: {train_discretized.shape}"
             )
+
             print(
-                f"  Testing shape:  {test_discretized.shape}"
+                f"  Testing shape: {test_discretized.shape}"
             )
 
             dataset_number += 1
@@ -253,7 +244,7 @@ def generate_discretized_datasets(
 
 
 # ============================================================
-# 5. CALCULATE PAIRWISE BIN-ASSIGNMENT AGREEMENT
+# 5. CALCULATE PAIRWISE PARTITION AGREEMENT
 # ============================================================
 
 def calculate_discretization_agreement(
@@ -261,17 +252,29 @@ def calculate_discretization_agreement(
     numeric_cols
 ):
     """
-    Calculate pairwise percentage agreement between fitted methods.
+    Calculate pairwise Adjusted Rand Index (ARI).
 
-    This function compares bin labels only when the assignments have
-    compatible shapes and represent the same observations and features.
-    It is intended for comparing methods at the same requested bin count.
+    Each value in bin_assignments should be a 2D array:
+        rows = observations
+        columns = numerical features
+
+    All methods must use the same observations in the same order.
+
+    ARI interpretation:
+        1.0  = identical partitions
+        0.0  = approximately random-level agreement
+        <0   = less agreement than expected by chance
+
+    Mean Feature ARI is the arithmetic mean of the individual
+    feature ARIs. It is not an ARI calculated on the full matrix.
     """
 
     method_names = list(bin_assignments.keys())
-    agreement_results = []
+
+    results = []
 
     for i in range(len(method_names)):
+
         for j in range(i + 1, len(method_names)):
 
             method_1 = method_names[i]
@@ -280,32 +283,41 @@ def calculate_discretization_agreement(
             bins_1 = np.asarray(bin_assignments[method_1])
             bins_2 = np.asarray(bin_assignments[method_2])
 
+            if bins_1.ndim != 2 or bins_2.ndim != 2:
+                raise ValueError(
+                    "Bin assignments must be two-dimensional arrays."
+                )
+
             if bins_1.shape != bins_2.shape:
                 raise ValueError(
-                    f"Cannot compare {method_1} and {method_2}: "
-                    "bin assignment arrays have different shapes."
+                    "Bin assignment arrays must have identical shapes."
                 )
 
-            feature_agreements = {}
+            if bins_1.shape[1] != len(numeric_cols):
+                raise ValueError(
+                    "The number of assignment columns must match "
+                    "the number of numerical features."
+                )
+
+            feature_results = []
+
+            row = {
+                "Method 1": method_1,
+                "Method 2": method_2
+            }
 
             for feature_index, col in enumerate(numeric_cols):
-                feature_agreements[col] = (
-                    np.mean(
-                        bins_1[:, feature_index]
-                        == bins_2[:, feature_index]
-                    ) * 100
+
+                ari = adjusted_rand_score(
+                    bins_1[:, feature_index],
+                    bins_2[:, feature_index]
                 )
 
-            overall_agreement = np.mean(bins_1 == bins_2) * 100
+                row[f"{col} ARI"] = ari
+                feature_results.append(ari)
 
-            agreement_results.append({
-                "Method 1": method_1,
-                "Method 2": method_2,
-                **{
-                    f"{col} Agreement (%)": value
-                    for col, value in feature_agreements.items()
-                },
-                "Overall Agreement (%)": overall_agreement
-            })
+            row["Mean Feature ARI"] = np.mean(feature_results)
 
-    return pd.DataFrame(agreement_results)
+            results.append(row)
+
+    return pd.DataFrame(results)

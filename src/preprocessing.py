@@ -8,9 +8,14 @@ import numpy as np
 
 from sklearn.model_selection import train_test_split
 from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
+from sklearn.preprocessing import MinMaxScaler, OneHotEncoder, KBinsDiscretizer
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
+
+from src.discretization import DISCRETIZATION_STRATEGIES
+
+
+import csv
 
 from src.paths import (
     RAW_DATA_PATH,
@@ -69,7 +74,63 @@ RANDOM_STATE = 42
 # 2. LOAD DATASET
 # ============================================================
 
+
+# ============================================================
+# CSV STRUCTURAL AUDIT
+# ============================================================
+
+def audit_csv_structure():
+
+    malformed_rows = []
+    blank_lines = 0
+    valid_rows = 0
+
+    with open(RAW_DATA_PATH, "r", newline="") as file:
+
+        reader = csv.reader(file)
+
+        for line_number, row in enumerate(reader, start=1):
+
+            if not row or all(not field.strip() for field in row):
+                blank_lines += 1
+                continue
+
+            if len(row) != len(column_names):
+
+                malformed_rows.append({
+                    "Line": line_number,
+                    "Column Count": len(row)
+                })
+
+            else:
+                valid_rows += 1
+
+    print("\n" + "=" * 60)
+    print("CSV STRUCTURAL AUDIT")
+    print("=" * 60)
+
+    print("Valid records:", valid_rows)
+    print("Blank lines:", blank_lines)
+    print("Malformed records:", len(malformed_rows))
+
+    if malformed_rows:
+
+        print(pd.DataFrame(malformed_rows).to_string(index=False))
+
+        raise ValueError(
+            "Malformed CSV records found. "
+            "Resolve these before loading the dataset."
+        )
+
+    return {
+        "valid_records": valid_rows,
+        "blank_lines": blank_lines,
+        "malformed_records": len(malformed_rows)
+    }
+
 def load_dataset():
+
+    audit_csv_structure()
 
     df = pd.read_csv(
         RAW_DATA_PATH,
@@ -292,22 +353,74 @@ def split_dataset(adults_clean):
 # one-hot encoding, and optional normalization
 # ============================================================
 
-def build_preprocessor(scale_numeric=False):
+# ============================================================
+# BUILD PREPROCESSING PIPELINE
+# ============================================================
+
+def build_preprocessor(
+    representation="original",
+    scale_numeric=False
+):
+    """
+    Build a preprocessing pipeline for one numerical representation.
+
+    All transformations are fitted only on the training data.
+    This function is compatible with sklearn cross-validation.
+    """
 
     # --------------------------------------------------------
     # Numerical preprocessing
     # --------------------------------------------------------
 
     numeric_steps = [
-        ("imputer", SimpleImputer(strategy="median"))
+        (
+            "imputer",
+            SimpleImputer(strategy="median")
+        )
     ]
 
-    # Normalize numerical features only when requested.
-    # This is intended for distance-based models such as k-NN.
-    if scale_numeric:
+    if representation == "original":
+
+        if scale_numeric:
+            numeric_steps.append(
+                ("scaler", MinMaxScaler())
+            )
+
+    else:
+
+        try:
+            method_name, bins_string = representation.rsplit("_", 1)
+            n_bins = int(bins_string)
+
+            strategy = DISCRETIZATION_STRATEGIES[method_name]
+
+        except (ValueError, KeyError):
+            raise ValueError(
+                f"Invalid representation: {representation}"
+            )
+
+        if n_bins not in [3, 5, 8]:
+            raise ValueError(
+                "Number of bins must be 3, 5, or 8."
+            )
+
+        if scale_numeric:
+            raise ValueError(
+                "Do not apply MinMaxScaler to one-hot "
+                "discretized numerical features."
+            )
 
         numeric_steps.append(
-            ("scaler", MinMaxScaler())
+            (
+                "discretizer",
+                KBinsDiscretizer(
+                    n_bins=n_bins,
+                    encode="onehot",
+                    strategy=strategy,
+                    random_state=42,
+                    subsample=None
+                )
+            )
         )
 
     numeric_pipeline = Pipeline(numeric_steps)
@@ -328,15 +441,73 @@ def build_preprocessor(scale_numeric=False):
     ])
 
     # --------------------------------------------------------
-    # Combine numerical and categorical preprocessing
+    # Combine both pipelines
     # --------------------------------------------------------
 
     preprocessor = ColumnTransformer([
-        ("numeric", numeric_pipeline, numeric_cols),
-        ("categorical", categorical_pipeline, categorical_cols)
+        (
+            "numeric",
+            numeric_pipeline,
+            numeric_cols
+        ),
+        (
+            "categorical",
+            categorical_pipeline,
+            categorical_cols
+        )
     ])
 
     return preprocessor
+
+
+# ============================================================
+# BUILD COMPLETE MODEL PIPELINE
+# Preprocessing + classifier
+# ============================================================
+
+def build_model_pipeline(
+    classifier,
+    representation="original",
+    scale_numeric=False
+):
+    """
+    Construct a complete machine-learning pipeline.
+
+    All preprocessing steps are fitted independently within
+    each training fold during cross-validation.
+
+    Parameters
+    ----------
+    classifier:
+        An sklearn classifier instance.
+
+    representation:
+        original
+        equal_width_3
+        equal_width_5
+        equal_width_8
+        equal_depth_3
+        equal_depth_5
+        equal_depth_8
+        kmeans_3
+        kmeans_5
+        kmeans_8
+
+    scale_numeric:
+        Apply MinMaxScaler to original continuous numerical features.
+    """
+
+    preprocessor = build_preprocessor(
+        representation=representation,
+        scale_numeric=scale_numeric
+    )
+
+    model_pipeline = Pipeline([
+        ("preprocessor", preprocessor),
+        ("classifier", classifier)
+    ])
+
+    return model_pipeline
 
 
 # ============================================================
